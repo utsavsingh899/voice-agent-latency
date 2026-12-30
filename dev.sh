@@ -12,5 +12,8 @@ trap 'kill $(jobs -p) 2>/dev/null' EXIT
 podman run --rm --replace --name va-livekit --network host \
   docker.io/livekit/livekit-server:v1.14.1 --dev --bind 127.0.0.1 >/dev/null 2>&1 &
 
+# The LiveKit agent. It waits for calls that LiveKit's server hands to it.
+uv run watchfiles --filter python --sigint-timeout 1 "python livekit_agent.py" . &
+
 echo "Open http://127.0.0.1:8000"
 uv run uvicorn web:app --port 8000 --reload --log-level warning
