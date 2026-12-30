@@ -35,7 +35,7 @@ for (const [name, setting] of Object.entries(await (await fetch('settings.json')
 // ---------- A call ----------
 
 async function startCall() {
-  $('talk').disabled = true;
+  $('talk').disabled = $('run').disabled = true;
   $('transcript').replaceChildren();
   const agent = document.querySelector('[name=agent]:checked').value;
   const { id, url, token } = await post('/call', { agent, settings });
@@ -79,12 +79,43 @@ function hangUp() {
   audio.close();
   microphone?.getTracks().forEach((track) => track.stop());
   document.querySelectorAll('audio').forEach((player) => player.remove());
-  $('talk').disabled = false;
+  $('talk').disabled = $('run').disabled = false;
   $('hangup').disabled = true;
   $('status').textContent = 'Not in a call.';
 }
 
+// ---------- Run 10: a recorded caller instead of the microphone ----------
+// Marcus often pauses in mid-sentence, so his call shows both how fast an agent is and how rude.
+
+const LINES = ['opening', 'water', 'hurt', 'name', 'address', 'phone', 'where_valve', 'electricity', 'closing_it', 'bye'];
+
+async function runLines() {
+  const lines = LINES.slice(0, $('count').value);
+  await startCall();
+  await replyIsOver(); // the greeting
+  for (const line of lines) {
+    const file = await (await fetch(`caller/${line}.flac`)).arrayBuffer();
+    if (!call) return; // somebody hung up
+    const sound = call.audio.createBufferSource();
+    sound.buffer = await call.audio.decodeAudioData(file);
+    sound.connect(call.mouth);
+    sound.start();
+    await new Promise((done) => (sound.onended = done));
+    await replyIsOver();
+    if (!call) return;
+  }
+  hangUp();
+}
+
+// Resolves when the agent has finished speaking, or after 12 s in case it never answers.
+const replyIsOver = () =>
+  new Promise((done) => {
+    call.whenReplyIsOver = done;
+    setTimeout(done, 12000);
+  });
+
 $('talk').onclick = talk;
+$('run').onclick = runLines;
 $('hangup').onclick = hangUp;
 
 // ---------- What happens during a call ----------
@@ -96,7 +127,8 @@ function save(facts) {
 
 // From our own ear, about the sound.
 function onHeard(data) {
-  if (!call || data.reply_over) return;
+  if (!call) return;
+  if (data.reply_over) return call.whenReplyIsOver?.();
   if (data.ear_to_ear !== undefined) {
     call.reply += 1;
     $('status').textContent = `Last reply after ${data.ear_to_ear.toFixed(2)} s.`;

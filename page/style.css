@@ -8,3 +8,4 @@ button { font: inherit; padding: 0.4rem 1rem; }
 #transcript .agent::before { content: 'Agent: '; font-weight: bold; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 0.35rem 0.8rem 0.35rem 0; border-bottom: 1px solid #dde4ea; vertical-align: top; }
+#count { width: 3rem; font: inherit; }
