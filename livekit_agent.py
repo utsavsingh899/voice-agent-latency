@@ -59,9 +59,28 @@ async def answer_call(ctx: JobContext):
         },
     )
 
+    def send(event: dict):
+        """Tell the page something. It travels through the room, like the sound."""
+        asyncio.create_task(ctx.room.local_participant.publish_data(json.dumps(event)))
+
+    timing = {}  # of the current reply, in seconds
+
     @session.on("conversation_item_added")
     def on_message(event):
-        if event.item.type == "message" and event.item.role == "assistant":
+        """Runs after everything that is said. LiveKit attaches its own timing to each message."""
+        message = event.item
+        if message.type != "message":
+            return
+        if message.role == "user":
+            send({"who": "caller", "said": message.text_content})
+            timing["decide"] = message.metrics.get("end_of_turn_delay")
+        else:
+            if "e2e_latency" in message.metrics:  # not in the greeting, which answers nobody
+                timing["framework"] = message.metrics["e2e_latency"]
+                timing["llm"] = message.metrics.get("llm_node_ttft")
+                timing["voice"] = message.metrics.get("tts_node_ttfb")
+            send({"who": "agent", "said": message.text_content, **timing})
+            timing.clear()
             smart_turn.sound.clear()  # whatever the caller says next is a new turn
 
     @ctx.room.on("data_received")

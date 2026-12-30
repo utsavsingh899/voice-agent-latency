@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import uuid
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -14,6 +15,7 @@ import pipecat_agent
 
 logging.getLogger("livekit").setLevel(logging.ERROR)  # it warns about every detail of a connection
 app = FastAPI()
+METRICS = Path("metrics.jsonl")  # one line for everything that is learned about a reply
 calls = set()  # the Pipecat calls in progress. Python may drop a task that nothing refers to.
 
 
@@ -43,6 +45,25 @@ async def start_call(call: NewCall):
         calls.add(task)
         task.add_done_callback(calls.discard)
     return {"id": room, "url": "ws://127.0.0.1:7880", "token": caller.to_jwt()}
+
+
+@app.post("/metrics")
+async def save_metrics(facts: dict):
+    """The page sends what it measured, and what the agent reported, as soon as it knows."""
+    with METRICS.open("a") as file:
+        file.write(json.dumps(facts) + "\n")
+    news = {name: value for name, value in facts.items() if name not in ("call", "agent", "reply", "settings")}
+    print(f"{facts['call']}  reply {facts['reply']}  {news}", flush=True)  # the same thing in the terminal
+
+
+@app.get("/metrics")
+async def read_metrics():
+    """Everything so far, put together into one entry per reply."""
+    replies = {}
+    for line in METRICS.read_text().splitlines() if METRICS.exists() else []:
+        facts = json.loads(line)
+        replies.setdefault((facts["call"], facts["reply"]), {}).update(facts)
+    return list(replies.values())
 
 
 # Everything in page/ is served as it is. This comes last, because it answers any address.

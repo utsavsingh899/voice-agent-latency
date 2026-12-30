@@ -10,6 +10,7 @@ import os
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.frames.frames import TranscriptionFrame, TTSSpeakFrame, VADUserStartedSpeakingFrame
+from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -95,6 +96,7 @@ async def answer_call(room: str, token: str, settings: dict):
             user_turn_strategies=UserTurnStrategies(stop=rules),
         ),
     )
+    stopwatch = UserBotLatencyObserver()  # watches the pipeline from outside and times every reply
     worker = PipelineWorker(
         Pipeline(
             [
@@ -106,8 +108,35 @@ async def answer_call(room: str, token: str, settings: dict):
                 transport.output(),  # sound to the caller
                 agent,  # comes last, so it only writes down what was really spoken
             ]
-        )
+        ),
+        observers=[stopwatch],
+        enable_rtvi=False,  # Pipecat's own messages to web pages, which ours doesn't use
     )
+
+    async def send(event: dict):
+        """Tell the page something. It travels through the room, like the sound."""
+        await transport.send_message(json.dumps(event))
+
+    @caller.event_handler("on_user_turn_stopped")
+    async def on_caller_finished(step, rule, message):
+        await send({"who": "caller", "said": message.content})
+
+    timing = {}  # of the current reply, in seconds
+
+    @stopwatch.event_handler("on_latency_breakdown")
+    async def on_agent_starts(stopwatch, took):
+        if took.user_turn_secs is None:
+            return  # the greeting, which answers nobody
+        first_output = {part.processor.split("#")[0]: part.duration_secs for part in took.ttfb}
+        timing["framework"] = took.total_secs
+        timing["decide"] = took.user_turn_secs
+        timing["llm"] = first_output.get("OpenAILLMService")
+        timing["voice"] = first_output.get("OpenAITTSService")
+
+    @agent.event_handler("on_assistant_turn_stopped")
+    async def on_agent_finished(step, message):
+        await send({"who": "agent", "said": message.content, **timing})
+        timing.clear()
 
     @transport.event_handler("on_first_participant_joined")
     async def greet(transport, participant):

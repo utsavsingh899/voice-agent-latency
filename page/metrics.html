@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Metrics</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <h1>Metrics</h1>
+    <p>
+      One row for each call, and another one whenever a setting changed during it. <b>Ear to ear</b> is what the
+      caller waits, measured from the sound. The framework's own number leaves out the way there and back.
+    </p>
+    <table id="calls"></table>
+
+    <h2>Replies of the latest call</h2>
+    <p>In seconds. The LLM and the voice may already work while the agent decides, so these don't add up.</p>
+    <table id="replies"></table>
+
+    <script type="module">
+      const seconds = (value) => (value == null ? '' : value.toFixed(2));
+      const middle = (values) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]; // the median
+
+      function show(id, head, rows) {
+        const cells = (row, tag) => `<tr>${row.map((cell) => `<${tag}>${cell}</${tag}>`).join('')}</tr>`;
+        document.getElementById(id).innerHTML = cells(head, 'th') + rows.map((row) => cells(row, 'td')).join('');
+      }
+
+      async function refresh() {
+        const replies = (await (await fetch('/metrics')).json()).filter((reply) => reply.ear_to_ear != null);
+        const groups = Object.values(Object.groupBy(replies, (r) => r.call + JSON.stringify(r.settings)));
+
+        const head = ['Agent', 'Settings', 'Replies', 'Typical', 'Slowest', 'Framework says', 'Talked over the caller'];
+        const rows = groups.reverse().map((group) => {
+          const answers = group.filter((r) => !r.talked_over); // a reply that came too early has no waiting time
+          const waits = answers.map((r) => r.ear_to_ear);
+          return [
+            group[0].agent,
+            Object.entries(group[0].settings).map(([name, value]) => `${name} ${value}`).join(', '),
+            answers.length,
+            `<b>${seconds(middle(waits))}</b>`,
+            seconds(waits.length ? Math.max(...waits) : null),
+            seconds(middle(answers.map((r) => r.framework).filter(Boolean))),
+            group.length - answers.length,
+          ];
+        });
+        show('calls', head, rows);
+
+        const latest = replies.filter((r) => r.call === replies.at(-1)?.call);
+        show(
+          'replies',
+          ['', 'Ear to ear', 'Framework says', 'Deciding', 'LLM, first word', 'Voice, first sound', ''],
+          latest.map((r) => [
+            r.reply, `<b>${seconds(r.ear_to_ear)}</b>`, seconds(r.framework), seconds(r.decide), seconds(r.llm),
+            seconds(r.voice), r.talked_over ? 'talked over the caller' : '',
+          ]),
+        );
+      }
+
+      refresh();
+      setInterval(refresh, 2000);
+    </script>
+  </body>
+</html>

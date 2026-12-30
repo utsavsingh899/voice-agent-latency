@@ -1,14 +1,17 @@
-// The caller's side of a call: joins the LiveKit room, sends the microphone and plays the agent.
+// The caller's side of a call: joins the LiveKit room, sends the caller's sound, plays the agent and times it.
 
 import { Room } from 'https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-client.esm.mjs';
 
 const $ = (id) => document.getElementById(id);
 const post = async (address, data) =>
   (await fetch(address, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })).json();
-let room;
 
+let call; // the call in progress: { id, agent, room, audio, mouth, reply }
+
+// ---------- Settings ----------
 // A slider for every number in settings.json and a switch for every yes or no. To add a setting, add it to
 // that file and use it in the agents.
+
 const settings = {};
 for (const [name, setting] of Object.entries(await (await fetch('settings.json')).json())) {
   const { value, min, max, step, help } = setting;
@@ -25,33 +28,88 @@ for (const [name, setting] of Object.entries(await (await fetch('settings.json')
     settings[name] = isSwitch ? input.checked : input.valueAsNumber;
     row.querySelector('output').textContent = settings[name];
     // During a call, the agent hears about it at once.
-    room?.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(settings)), { reliable: true });
+    call?.room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(settings)), { reliable: true });
   };
 }
 
-async function call() {
-  $('talk').disabled = true;
-  const agent = document.querySelector('[name=agent]:checked').value;
-  const { url, token } = await post('/call', { agent, settings });
+// ---------- A call ----------
 
-  room = new Room();
-  room.on('trackSubscribed', (track) => document.body.append(track.attach())); // play whoever else is in the room
+async function startCall() {
+  $('talk').disabled = true;
+  $('transcript').replaceChildren();
+  const agent = document.querySelector('[name=agent]:checked').value;
+  const { id, url, token } = await post('/call', { agent, settings });
+
+  // Whatever the caller says goes into `mouth`. From there it goes to the room and to the ear (ear.js).
+  const audio = new AudioContext();
+  await audio.audioWorklet.addModule('ear.js');
+  const ear = new AudioWorkletNode(audio, 'ear', { numberOfInputs: 2 });
+  const mouth = audio.createGain();
+  const toRoom = audio.createMediaStreamDestination();
+  mouth.connect(toRoom);
+  mouth.connect(ear, 0, 0);
+  ear.port.onmessage = ({ data }) => onHeard(data);
+
+  const room = new Room();
+  room.on('trackSubscribed', (track) => {
+    document.body.append(track.attach()); // plays the agent
+    audio.createMediaStreamSource(new MediaStream([track.mediaStreamTrack])).connect(ear, 0, 1);
+  });
+  room.on('dataReceived', (bytes) => onAgentEvent(JSON.parse(new TextDecoder().decode(bytes))));
   room.on('disconnected', hangUp);
   await room.connect(url, token);
-  await room.localParticipant.setMicrophoneEnabled(true);
+  await room.localParticipant.publishTrack(toRoom.stream.getAudioTracks()[0], { source: 'microphone' });
 
+  call = { id, agent, room, audio, mouth, reply: 0 };
   $('hangup').disabled = false;
   $('status').textContent = 'In a call.';
 }
 
+async function talk() {
+  await startCall();
+  call.microphone = await navigator.mediaDevices.getUserMedia({ audio: true }); // with echo cancellation
+  call.audio.createMediaStreamSource(call.microphone).connect(call.mouth);
+}
+
 function hangUp() {
-  room.removeAllListeners();
+  if (!call) return;
+  const { room, audio, microphone } = call;
+  call = undefined;
   room.disconnect();
+  audio.close();
+  microphone?.getTracks().forEach((track) => track.stop());
   document.querySelectorAll('audio').forEach((player) => player.remove());
   $('talk').disabled = false;
   $('hangup').disabled = true;
   $('status').textContent = 'Not in a call.';
 }
 
-$('talk').onclick = call;
+$('talk').onclick = talk;
 $('hangup').onclick = hangUp;
+
+// ---------- What happens during a call ----------
+
+// Add to what we know about the current reply. The server keeps it for the metrics page.
+function save(facts) {
+  post('/metrics', { call: call.id, agent: call.agent, reply: call.reply, settings, ...facts });
+}
+
+// From our own ear, about the sound.
+function onHeard(data) {
+  if (!call || data.reply_over) return;
+  if (data.ear_to_ear !== undefined) {
+    call.reply += 1;
+    $('status').textContent = `Last reply after ${data.ear_to_ear.toFixed(2)} s.`;
+  }
+  save(data);
+}
+
+// From the agent, after everything that is said: the words, and how long it thinks that its reply took.
+function onAgentEvent({ who, said, ...timing }) {
+  if (!call) return;
+  const line = document.createElement('p');
+  line.className = who;
+  line.textContent = said;
+  $('transcript').append(line);
+  if (timing.framework) save(timing);
+}
