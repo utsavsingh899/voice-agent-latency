@@ -11,6 +11,7 @@ from livekit.agents import Agent, AgentServer, AgentSession, JobContext, inferen
 from livekit.plugins import openai
 
 import config
+from smart_turn import SmartTurnForLiveKit
 
 # Waits for calls. LiveKit's server hands it each one, and it answers every call in a process of its own.
 # One process is kept ready, so the caller doesn't have to wait for it to start.
@@ -18,16 +19,23 @@ server = AgentServer(num_idle_processes=1)
 
 
 class Receptionist(Agent):
-    def __init__(self):
+    def __init__(self, smart_turn: SmartTurnForLiveKit):
         super().__init__(instructions=config.PROMPT)
+        self.smart_turn = smart_turn
 
     async def on_enter(self):
         """Runs once, when the agent joins the call."""
         self.session.say(config.GREETING)
 
+    def stt_node(self, audio, model_settings):
+        """LiveKit's hook around speech to text. It lets Smart Turn hear the caller on the way there."""
+        return Agent.default.stt_node(self, self.smart_turn.listen(audio), model_settings)
+
 
 @server.rtc_session(agent_name="livekit")
 async def answer_call(ctx: JobContext):
+    settings = config.SETTINGS
+    smart_turn = SmartTurnForLiveKit(settings)
     session = AgentSession(
         # The models. The key is not checked, because they run on this PC.
         stt=openai.STT(base_url=config.STT_URL, api_key="local", model="local"),
@@ -35,12 +43,25 @@ async def answer_call(ctx: JobContext):
         tts=openai.TTS(
             base_url=config.TTS_URL, api_key="local", model="kokoro", voice=config.VOICE, response_format="pcm"
         ),
-        # Hears whether anybody is speaking at all (voice activity detection).
-        vad=inference.VAD(model="silero"),
-        # The caller has finished after 0.7 s of silence.
-        turn_handling={"turn_detection": "vad", "endpointing": {"min_delay": 0.7, "max_delay": 0.7}},
+        # Hears whether anybody is speaking at all (voice activity detection). `prefix_padding_duration` is how
+        # much earlier sound goes along with each sentence. With the default of 0.5 s, the last digit before a
+        # short pause in a phone number was written down twice.
+        vad=inference.VAD(
+            model="silero", min_silence_duration=config.HEAR_AFTER, prefix_padding_duration=config.HEAR_AFTER
+        ),
+        turn_handling={
+            "turn_detection": smart_turn,
+            # The wait when Smart Turn is sure that the caller has finished, and when it isn't.
+            "endpointing": {"min_delay": settings["quiet"], "max_delay": settings["max_wait"]},
+        },
     )
-    await session.start(agent=Receptionist(), room=ctx.room)
+
+    @session.on("conversation_item_added")
+    def on_message(event):
+        if event.item.type == "message" and event.item.role == "assistant":
+            smart_turn.sound.clear()  # whatever the caller says next is a new turn
+
+    await session.start(agent=Receptionist(smart_turn), room=ctx.room)
 
 
 if __name__ == "__main__":

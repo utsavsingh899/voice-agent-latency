@@ -7,6 +7,7 @@ order. It has nothing that hands out calls, so web.py runs answer_call() for eve
 import os
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.frames.frames import TTSSpeakFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker
@@ -16,14 +17,16 @@ from pipecat.services.openai.llm import OpenAILLMService
 from pipecat.services.openai.stt import OpenAISTTService
 from pipecat.services.openai.tts import OpenAITTSService
 from pipecat.transports.livekit.transport import LiveKitParams, LiveKitTransport
-from pipecat.turns.user_stop import SpeechTimeoutUserTurnStopStrategy
+from pipecat.turns.user_stop import SpeechTimeoutUserTurnStopStrategy, TurnAnalyzerUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
 import config
+from smart_turn import SmartTurn
 
 
 async def answer_call(room: str, token: str):
+    settings = config.SETTINGS
     # The same LiveKit server that the other agent uses. A "transport" is how the sound gets here.
     transport = LiveKitTransport(
         url=os.environ["LIVEKIT_URL"],
@@ -48,13 +51,18 @@ async def answer_call(room: str, token: str):
         base_url=config.TTS_URL,
         settings=OpenAITTSService.Settings(model="kokoro", voice=config.VOICE),
     )
-    # Two steps that write down the conversation for the LLM. `caller` also decides when the caller has
-    # finished: after 0.7 s of silence, of which the voice detector (VAD) has already waited 0.2 s.
+    # When has the caller finished? Once all of these rules agree. The voice detector (VAD) wakes them up after
+    # HEAR_AFTER seconds of silence, so the second rule only waits for the rest of `quiet`.
+    rules = [
+        TurnAnalyzerUserTurnStopStrategy(turn_analyzer=SmartTurn(settings)),
+        SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=settings["quiet"] - config.HEAR_AFTER),
+    ]
+    # Two steps that write down the conversation for the LLM. The first one also applies the rules.
     caller, agent = LLMContextAggregatorPair(
         LLMContext(),
         user_params=LLMUserAggregatorParams(
-            vad_analyzer=SileroVADAnalyzer(),
-            user_turn_strategies=UserTurnStrategies(stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.5)]),
+            vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=config.HEAR_AFTER)),
+            user_turn_strategies=UserTurnStrategies(stop=rules),
         ),
     )
     worker = PipelineWorker(

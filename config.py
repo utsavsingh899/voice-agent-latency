@@ -6,6 +6,16 @@ LLM_URL = "http://127.0.0.1:8002/v1"  # the LLM
 TTS_URL = "http://127.0.0.1:8003/v1"  # text to speech
 VOICE = "nova"
 
+# Seconds of silence after which an agent writes down what was said and asks Smart Turn about it. That is
+# only when the work starts. When the agent may speak is up to `quiet` in the settings.
+HEAR_AFTER = 0.15
+
+SETTINGS = {
+    "quiet": 0.3,  # seconds of silence before the agent may reply
+    "sure": 0.5,  # how sure Smart Turn must be that the caller has finished, from 0 to 1
+    "max_wait": 1.5,  # seconds of silence after which it replies even if Smart Turn isn't sure
+}
+
 GREETING = "Acme Restoration, this is the after-hours line. What's going on?"
 
 PROMPT = """\
