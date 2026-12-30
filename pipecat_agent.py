@@ -4,12 +4,18 @@ Pipecat is a pipeline: sound and words travel through a row of steps, and we cho
 order. It has nothing that hands out calls, so web.py runs answer_call() for every call.
 """
 
+import asyncio
 import json
 import os
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
-from pipecat.frames.frames import TranscriptionFrame, TTSSpeakFrame, VADUserStartedSpeakingFrame
+from pipecat.frames.frames import (
+    LLMMessagesAppendFrame,
+    TranscriptionFrame,
+    TTSSpeakFrame,
+    VADUserStartedSpeakingFrame,
+)
 from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker
@@ -29,6 +35,7 @@ from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
 import config
+from clerk import Clerk
 from smart_turn import SmartTurn
 
 
@@ -84,6 +91,7 @@ async def answer_call(room: str, token: str, settings: dict):
         base_url=config.TTS_URL,
         settings=OpenAITTSService.Settings(model="kokoro", voice=config.VOICE),
     )
+
     # When has the caller finished? Once all of these rules agree. The voice detector (VAD) wakes them up after
     # HEAR_AFTER seconds of silence, so the second rule only waits for the rest of `quiet`.
     quiet = SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=settings["quiet"] - config.HEAR_AFTER)
@@ -117,9 +125,27 @@ async def answer_call(room: str, token: str, settings: dict):
         """Tell the page something. It travels through the room, like the sound."""
         await transport.send_message(json.dumps(event))
 
+    async def show(form: dict, status: str):
+        await send({"form": form, "status": status})
+
+    nobody_talks = asyncio.Event()  # LiveKit knows this by itself
+
+    async def tell(note: str):
+        """Add a note to the conversation that the LLM sees, and have it say something about it."""
+        await nobody_talks.wait()
+        message = {"role": "user", "content": f"OFFICE: {note}"}
+        await worker.queue_frame(LLMMessagesAppendFrame([message], run_llm=True))
+
+    clerk = Clerk(show, tell)
+
+    @caller.event_handler("on_user_turn_started")
+    async def on_caller_starts(step, rule):
+        nobody_talks.clear()  # until the agent has replied
+
     @caller.event_handler("on_user_turn_stopped")
     async def on_caller_finished(step, rule, message):
         await send({"who": "caller", "said": message.content})
+        clerk.heard("caller", message.content)
 
     timing = {}  # of the current reply, in seconds
 
@@ -137,6 +163,9 @@ async def answer_call(room: str, token: str, settings: dict):
     async def on_agent_finished(step, message):
         await send({"who": "agent", "said": message.content, **timing})
         timing.clear()
+        clerk.heard("agent", message.content)
+        if not message.interrupted:
+            nobody_talks.set()
 
     @transport.event_handler("on_first_participant_joined")
     async def greet(transport, participant):
@@ -153,4 +182,6 @@ async def answer_call(room: str, token: str, settings: dict):
 
     runner = WorkerRunner(handle_sigint=False)
     await runner.add_workers(worker)
-    await runner.run()
+    await runner.run()  # until the caller hangs up
+    if clerk.task:
+        clerk.task.cancel()

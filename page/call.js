@@ -6,7 +6,7 @@ const $ = (id) => document.getElementById(id);
 const post = async (address, data) =>
   (await fetch(address, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })).json();
 
-let call; // the call in progress: { id, agent, room, audio, mouth, reply }
+let call; // the call in progress: { id, agent, room, audio, mouth, reply, booking }
 
 // ---------- Settings ----------
 // A slider for every number in settings.json and a switch for every yes or no. To add a setting, add it to
@@ -37,6 +37,7 @@ for (const [name, setting] of Object.entries(await (await fetch('settings.json')
 async function startCall() {
   $('talk').disabled = $('run').disabled = true;
   $('transcript').replaceChildren();
+  $('form').textContent = '';
   const agent = document.querySelector('[name=agent]:checked').value;
   const { id, url, token } = await post('/call', { agent, settings });
 
@@ -60,7 +61,7 @@ async function startCall() {
   await room.connect(url, token);
   await room.localParticipant.publishTrack(toRoom.stream.getAudioTracks()[0], { source: 'microphone' });
 
-  call = { id, agent, room, audio, mouth, reply: 0 };
+  call = { id, agent, room, audio, mouth, reply: 0, booking: false };
   $('hangup').disabled = false;
   $('status').textContent = 'In a call.';
 }
@@ -123,7 +124,7 @@ $('hangup').onclick = hangUp;
 
 // Add to what we know about the current reply. The server keeps it for the metrics page.
 function save(facts) {
-  post('/metrics', { call: call.id, agent: call.agent, reply: call.reply, settings, ...facts });
+  post('/metrics', { call: call.id, agent: call.agent, reply: call.reply, booking: call.booking, settings, ...facts });
 }
 
 // From our own ear, about the sound.
@@ -137,9 +138,14 @@ function onHeard(data) {
   save(data);
 }
 
-// From the agent, after everything that is said: the words, and how long it thinks that its reply took.
-function onAgentEvent({ who, said, ...timing }) {
+// From the agent: the clerk's form, or what was just said and how long the agent thinks that its reply took.
+function onAgentEvent({ form, status, who, said, ...timing }) {
   if (!call) return;
+  if (form) {
+    call.booking = /booking|looking/.test(status);
+    $('form').textContent = Object.entries({ ...form, status }).map(([field, value]) => `${field}: ${value || '-'}`).join('\n');
+    return;
+  }
   const line = document.createElement('p');
   line.className = who;
   line.textContent = said;

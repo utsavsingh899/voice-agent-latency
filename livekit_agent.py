@@ -12,6 +12,7 @@ from livekit.agents import Agent, AgentServer, AgentSession, JobContext, inferen
 from livekit.plugins import openai
 
 import config
+from clerk import Clerk
 from smart_turn import SmartTurnForLiveKit
 
 # Waits for calls. LiveKit's server hands it each one, and it answers every call in a process of its own.
@@ -69,6 +70,19 @@ async def answer_call(ctx: JobContext):
         """Tell the page something. It travels through the room, like the sound."""
         asyncio.create_task(ctx.room.local_participant.publish_data(json.dumps(event)))
 
+    async def show(form: dict, status: str):
+        send({"form": form, "status": status})
+
+    async def tell(note: str):
+        """Add a note to the conversation that the LLM sees, and have it say something about it."""
+        await session.wait_for_idle()  # until nobody is talking
+        history = agent.chat_ctx.copy()
+        history.add_message(role="user", content=f"OFFICE: {note}")
+        await agent.update_chat_ctx(history)
+        session.generate_reply()
+
+    clerk = Clerk(show, tell)
+
     timing = {}  # of the current reply, in seconds
 
     @session.on("conversation_item_added")
@@ -79,6 +93,7 @@ async def answer_call(ctx: JobContext):
             return
         if message.role == "user":
             send({"who": "caller", "said": message.text_content})
+            clerk.heard("caller", message.text_content)
             timing["decide"] = message.metrics.get("end_of_turn_delay")
         else:
             if "e2e_latency" in message.metrics:  # not in the greeting, which answers nobody
@@ -86,6 +101,7 @@ async def answer_call(ctx: JobContext):
                 timing["llm"] = message.metrics.get("llm_node_ttft")
                 timing["voice"] = message.metrics.get("tts_node_ttfb")
             send({"who": "agent", "said": message.text_content, **timing})
+            clerk.heard("agent", message.text_content)
             timing.clear()
             smart_turn.sound.clear()  # whatever the caller says next is a new turn
 
@@ -97,7 +113,8 @@ async def answer_call(ctx: JobContext):
         )
         session.options.preemptive_generation["enabled"] = settings["early_llm"]
 
-    await session.start(agent=Receptionist(smart_turn), room=ctx.room)
+    agent = Receptionist(smart_turn)
+    await session.start(agent=agent, room=ctx.room)
 
 
 if __name__ == "__main__":
