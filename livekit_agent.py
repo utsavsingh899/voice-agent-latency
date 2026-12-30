@@ -8,17 +8,7 @@ import asyncio
 import json
 import logging
 
-from livekit.agents import (
-    Agent,
-    AgentServer,
-    AgentSession,
-    JobContext,
-    ModelSettings,
-    function_tool,
-    inference,
-    tokenize,
-    tts,
-)
+from livekit.agents import Agent, AgentServer, AgentSession, JobContext, inference, tokenize, tts
 from livekit.plugins import openai
 
 import config
@@ -31,8 +21,8 @@ server = AgentServer(num_idle_processes=1)
 
 
 class Receptionist(Agent):
-    def __init__(self, smart_turn: SmartTurnForLiveKit, prompt: str, tools: list):
-        super().__init__(instructions=prompt, tools=tools)
+    def __init__(self, smart_turn: SmartTurnForLiveKit):
+        super().__init__(instructions=config.PROMPT)
         self.smart_turn = smart_turn
 
     async def on_enter(self):
@@ -42,11 +32,6 @@ class Receptionist(Agent):
     def stt_node(self, audio, model_settings):
         """LiveKit's hook around speech to text. It lets Smart Turn hear the caller on the way there."""
         return Agent.default.stt_node(self, self.smart_turn.listen(audio), model_settings)
-
-    def llm_node(self, chat_ctx, tools, model_settings):
-        """LiveKit's hook around the LLM. After an action, LiveKit asks for a reply with all actions switched off,
-        and our LLM server fails at that. So this leaves them on."""
-        return Agent.default.llm_node(self, chat_ctx, tools, ModelSettings())
 
 
 @server.rtc_session(agent_name="livekit")
@@ -96,12 +81,7 @@ async def answer_call(ctx: JobContext):
         await agent.update_chat_ctx(history)
         session.generate_reply()
 
-    clerk = Clerk(settings, show, tell)
-
-    @function_tool
-    async def book_job(name: str, address: str, phone: str, problem: str) -> str:
-        """Book the job. Call this once, as soon as the caller has given all of these."""
-        return await clerk.book({"name": name, "address": address, "phone": phone, "problem": problem})
+    clerk = Clerk(show, tell)
 
     timing = {}  # of the current reply, in seconds
 
@@ -133,10 +113,7 @@ async def answer_call(ctx: JobContext):
         )
         session.options.preemptive_generation["enabled"] = settings["early_llm"]
 
-    if settings["clerk"]:
-        agent = Receptionist(smart_turn, config.PROMPT + config.WITH_CLERK, tools=[])
-    else:
-        agent = Receptionist(smart_turn, config.PROMPT + config.WITHOUT_CLERK, tools=[book_job])
+    agent = Receptionist(smart_turn)
     await session.start(agent=agent, room=ctx.room)
 
 

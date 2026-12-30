@@ -46,7 +46,8 @@ async def fill_in_form(conversation: list[str]) -> dict:
     form = json.loads(answer.choices[0].message.content)
 
     # Plain code for two things that a small LLM gets wrong. A phone number has at least ten digits.
-    form["phone"] = whole_number(form["phone"])
+    digits = re.sub(r"\D", "", form["phone"] or "")
+    form["phone"] = digits if len(digits) >= 10 else None
     # And a name that they spelled out is written that way: "Anita Ramon, that's R A M A N" is Anita Raman.
     spelled = re.findall(r"\b(?:[A-Z][ ,.-]+){2,}[A-Z]\b", " ".join(conversation))
     if spelled and form["name"]:
@@ -54,11 +55,6 @@ async def fill_in_form(conversation: list[str]) -> dict:
         most_like_it = max(form["name"].split(), key=lambda part: SequenceMatcher(None, part, word).ratio())
         form["name"] = form["name"].replace(most_like_it, word)
     return form
-
-
-def whole_number(phone: str | None) -> str | None:
-    digits = re.sub(r"\D", "", phone or "")
-    return digits if len(digits) >= 10 else None
 
 
 # ---------- The company's systems. These two only pretend, and take as long as real ones might. ----------
@@ -78,8 +74,7 @@ async def find_technician(job: str) -> str:
 
 
 class Clerk:
-    def __init__(self, settings: dict, show, tell):
-        self.settings = settings
+    def __init__(self, show, tell):
         self.show = show  # puts the form on the page
         self.tell = tell  # gives the agent a note to pass on
         self.conversation = []
@@ -89,7 +84,7 @@ class Clerk:
     def heard(self, who: str, said: str):
         """Call this after everything that is said. It returns at once, and the work goes on in the background."""
         self.conversation.append(f"{who}: {said}")
-        if self.settings["clerk"] and not self.has_booked:
+        if not self.has_booked:
             if self.task:
                 self.task.cancel()  # there is more to read now
             self.task = asyncio.create_task(self.update_form())
@@ -106,16 +101,12 @@ class Clerk:
         await asyncio.sleep(10)
         await self.tell(f"We still need the caller's {missing[0]}. Ask for it.")
 
-    async def book(self, form: dict) -> str:
-        """With the clerk switched off, the LLM calls this itself, and reads the answer before it goes on."""
-        if not whole_number(form["phone"]):
-            return "Not booked: that is only a part of the phone number. Ask for the rest."
+    async def book(self, form: dict):
         self.has_booked = True
         await self.show(form, "booking the job")
         job = await create_job(form)
         await self.show(form, f"job {job}, looking for a technician")
         self.task = asyncio.create_task(self.find_technician(form, job))
-        return "Booked. We are now phoning technicians. Nobody has accepted yet."
 
     async def find_technician(self, form: dict, job: str):
         name = await find_technician(job)

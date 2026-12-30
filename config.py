@@ -35,11 +35,6 @@ Rules:
 - If water is near electricity, they must stay away from it and call an electrician.
 - If you don't know something, say so. Never invent names, times or prices.
 - A message that begins with OFFICE is from a colleague. The caller can't hear it, so pass it on in your own words.
-"""
 
-# How the job gets booked. The `clerk` switch decides which of these goes under the prompt.
-WITH_CLERK = """
-A colleague listens in and books the job. Once you have all five, say that you are reaching the on-call team."""
-WITHOUT_CLERK = """
-Once you have all five, you must call book_job before you say anything. Then say that you are reaching the \
-on-call team."""
+A colleague listens in and books the job. Once you have all five, say that you are reaching the on-call team.
+"""

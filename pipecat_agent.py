@@ -21,7 +21,6 @@ from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair, LLMUserAggregatorParams
-from pipecat.services.llm_service import FunctionCallParams
 from pipecat.services.openai.llm import OpenAILLMService
 from pipecat.services.openai.stt import OpenAISTTService
 from pipecat.services.openai.tts import OpenAITTSService
@@ -82,10 +81,7 @@ async def answer_call(room: str, token: str, settings: dict):
     llm = OpenAILLMService(
         api_key="local",
         base_url=config.LLM_URL,
-        settings=OpenAILLMService.Settings(
-            model="local",
-            system_instruction=config.PROMPT + (config.WITH_CLERK if settings["clerk"] else config.WITHOUT_CLERK),
-        ),
+        settings=OpenAILLMService.Settings(model="local", system_instruction=config.PROMPT),
     )
     # Pipecat adds notes of its own, for example after a cough that cut the agent off. Our LLM server only takes
     # them as messages from the user.
@@ -96,18 +92,13 @@ async def answer_call(room: str, token: str, settings: dict):
         settings=OpenAITTSService.Settings(model="kokoro", voice=config.VOICE),
     )
 
-    async def book_job(params: FunctionCallParams, name: str, address: str, phone: str, problem: str):
-        """Book the job. Call this once, as soon as the caller has given all of these."""
-        form = {"name": name, "address": address, "phone": phone, "problem": problem}
-        await params.result_callback(await clerk.book(form))
-
     # When has the caller finished? Once all of these rules agree. The voice detector (VAD) wakes them up after
     # HEAR_AFTER seconds of silence, so the second rule only waits for the rest of `quiet`.
     quiet = SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=settings["quiet"] - config.HEAR_AFTER)
     rules = [StartEarly(settings), TurnAnalyzerUserTurnStopStrategy(turn_analyzer=SmartTurn(settings)), quiet]
     # Two steps that write down the conversation for the LLM. The first one also applies the rules.
     caller, agent = LLMContextAggregatorPair(
-        LLMContext(tools=[] if settings["clerk"] else [book_job]),
+        LLMContext(),
         user_params=LLMUserAggregatorParams(
             vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=config.HEAR_AFTER)),
             user_turn_strategies=UserTurnStrategies(stop=rules),
@@ -145,7 +136,7 @@ async def answer_call(room: str, token: str, settings: dict):
         message = {"role": "user", "content": f"OFFICE: {note}"}
         await worker.queue_frame(LLMMessagesAppendFrame([message], run_llm=True))
 
-    clerk = Clerk(settings, show, tell)
+    clerk = Clerk(show, tell)
 
     @caller.event_handler("on_user_turn_started")
     async def on_caller_starts(step, rule):
