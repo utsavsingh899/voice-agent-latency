@@ -8,7 +8,7 @@ import asyncio
 import json
 import logging
 
-from livekit.agents import Agent, AgentServer, AgentSession, JobContext, inference, tokenize, tts
+from livekit.agents import Agent, AgentServer, AgentSession, JobContext, inference, room_io, tokenize, tts
 from livekit.plugins import openai
 
 import config
@@ -113,8 +113,10 @@ async def answer_call(ctx: JobContext):
         )
         session.options.preemptive_generation["enabled"] = settings["early_llm"]
 
+    # Take the caller's sound in pieces of 10 ms. By default LiveKit collects 50 ms first.
+    small_pieces = room_io.RoomOptions(audio_input=room_io.AudioInputOptions(frame_size_ms=10))
     agent = Receptionist(smart_turn)
-    await session.start(agent=agent, room=ctx.room)
+    await session.start(agent=agent, room=ctx.room, room_options=small_pieces)
 
 
 if __name__ == "__main__":
