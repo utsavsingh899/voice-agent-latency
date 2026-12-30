@@ -45,7 +45,12 @@ async def fill_in_form(conversation: list[str]) -> dict:
     )
     form = json.loads(answer.choices[0].message.content)
 
-    # Plain code for two things that a small LLM gets wrong. A phone number has at least ten digits.
+    # Plain code for three things that a small LLM gets wrong. It may write the word "null" instead of leaving a
+    # field empty, and that would count as filled in.
+    for field in FIELDS:
+        if form[field] == "null":
+            form[field] = None
+    # A phone number has at least ten digits.
     digits = re.sub(r"\D", "", form["phone"] or "")
     form["phone"] = digits if len(digits) >= 10 else None
     # And a name that they spelled out is written that way: "Anita Ramon, that's R A M A N" is Anita Raman.
