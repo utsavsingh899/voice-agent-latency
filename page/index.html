@@ -15,10 +15,16 @@
     </p>
     <p>
       <button id="talk">Call</button>
-      <button id="run">Run recorded caller</button>
-      <label><input id="count" type="number" min="1" max="10" value="10" /> lines</label>
       <button id="hangup" disabled>Hang up</button>
       <span id="status">Not in a call.</span>
+    </p>
+    <p>
+      <button id="run">Run</button>
+      <input id="count" type="number" min="1" max="10" value="10" /> lines of
+      <select id="caller">
+        <option value="karen">Karen, who speaks clearly</option>
+        <option value="marcus">Marcus, who pauses in mid-sentence</option>
+      </select>
     </p>
     <div id="settings"></div>
     <div id="transcript"></div>

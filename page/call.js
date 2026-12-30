@@ -84,33 +84,34 @@ function hangUp() {
   $('status').textContent = 'Not in a call.';
 }
 
-// ---------- Run 10: a recorded caller instead of the microphone ----------
-// Marcus often pauses in mid-sentence, so his call shows both how fast an agent is and how rude.
+// ---------- A recorded caller instead of the microphone ----------
+// Karen speaks clearly, which is best for comparing speed. Marcus pauses in the middle of his sentences, which
+// shows how often an agent talks over people.
 
 const LINES = ['opening', 'water', 'hurt', 'name', 'address', 'phone', 'where_valve', 'electricity', 'closing_it', 'bye'];
 
 async function runLines() {
   const lines = LINES.slice(0, $('count').value);
   await startCall();
-  await replyIsOver(); // the greeting
+  await agentIsDone(); // the greeting
   for (const line of lines) {
-    const file = await (await fetch(`caller/${line}.flac`)).arrayBuffer();
+    const file = await (await fetch(`caller/${$('caller').value}/${line}.flac`)).arrayBuffer();
     if (!call) return; // somebody hung up
     const sound = call.audio.createBufferSource();
     sound.buffer = await call.audio.decodeAudioData(file);
     sound.connect(call.mouth);
     sound.start();
     await new Promise((done) => (sound.onended = done));
-    await replyIsOver();
+    await agentIsDone();
     if (!call) return;
   }
   hangUp();
 }
 
-// Resolves when the agent has finished speaking, or after 12 s in case it never answers.
-const replyIsOver = () =>
+// Resolves when the agent has finished speaking, or after 12 s in case it never says anything.
+const agentIsDone = () =>
   new Promise((done) => {
-    call.whenReplyIsOver = done;
+    call.whenAgentIsDone = done;
     setTimeout(done, 12000);
   });
 
@@ -128,7 +129,7 @@ function save(facts) {
 // From our own ear, about the sound.
 function onHeard(data) {
   if (!call) return;
-  if (data.reply_over) return call.whenReplyIsOver?.();
+  if (data.agent_is_done) return call.whenAgentIsDone?.();
   if (data.ear_to_ear !== undefined) {
     call.reply += 1;
     $('status').textContent = `Last reply after ${data.ear_to_ear.toFixed(2)} s.`;
