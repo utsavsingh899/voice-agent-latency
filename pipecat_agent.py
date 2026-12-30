@@ -9,7 +9,7 @@ import os
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
-from pipecat.frames.frames import TTSSpeakFrame
+from pipecat.frames.frames import TranscriptionFrame, TTSSpeakFrame, VADUserStartedSpeakingFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -18,12 +18,44 @@ from pipecat.services.openai.llm import OpenAILLMService
 from pipecat.services.openai.stt import OpenAISTTService
 from pipecat.services.openai.tts import OpenAITTSService
 from pipecat.transports.livekit.transport import LiveKitParams, LiveKitTransport
-from pipecat.turns.user_stop import SpeechTimeoutUserTurnStopStrategy, TurnAnalyzerUserTurnStopStrategy
+from pipecat.turns.types import UserTurnSpeculation
+from pipecat.turns.user_stop import (
+    BaseUserTurnStopStrategy,
+    SpeechTimeoutUserTurnStopStrategy,
+    TurnAnalyzerUserTurnStopStrategy,
+)
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
 import config
 from smart_turn import SmartTurn
+
+
+class StartEarly(BaseUserTurnStopStrategy):
+    """Has the LLM start as soon as the words are there, while the other rules are still deciding.
+
+    Pipecat holds that reply back until the turn is over. Its own version of this rule needs a speech to text
+    service that predicts the end of a turn. LiveKit does the same with a setting.
+    """
+
+    def __init__(self, settings: dict):
+        super().__init__()
+        self.settings = settings
+        self.has_started = False
+
+    async def process_frame(self, frame):
+        if isinstance(frame, (VADUserStartedSpeakingFrame, TranscriptionFrame)) and self.has_started:
+            self.has_started = False
+            await self.cancel_user_turn_speculation()  # they went on, so that reply is out of date
+        if isinstance(frame, TranscriptionFrame):
+            self.has_started = self.settings["early_llm"]
+            if self.has_started:
+                await self.start_user_turn_speculation(UserTurnSpeculation(text=""))
+            # This rule has no opinion on whether the turn is over, so it always agrees.
+            await self.report_user_turn_stopped(confirms_speculation=self.has_started)
+
+    async def handle_user_turn_stopped(self):
+        self.has_started = False
 
 
 async def answer_call(room: str, token: str, settings: dict):
@@ -54,7 +86,7 @@ async def answer_call(room: str, token: str, settings: dict):
     # When has the caller finished? Once all of these rules agree. The voice detector (VAD) wakes them up after
     # HEAR_AFTER seconds of silence, so the second rule only waits for the rest of `quiet`.
     quiet = SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=settings["quiet"] - config.HEAR_AFTER)
-    rules = [TurnAnalyzerUserTurnStopStrategy(turn_analyzer=SmartTurn(settings)), quiet]
+    rules = [StartEarly(settings), TurnAnalyzerUserTurnStopStrategy(turn_analyzer=SmartTurn(settings)), quiet]
     # Two steps that write down the conversation for the LLM. The first one also applies the rules.
     caller, agent = LLMContextAggregatorPair(
         LLMContext(),

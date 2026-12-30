@@ -19,5 +19,9 @@
     "max": 4,
     "step": 0.1,
     "help": "Seconds of silence after which the agent replies even if Smart Turn isn't sure."
+  },
+  "early_llm": {
+    "value": true,
+    "help": "Think and prepare the voice while still waiting. If the caller goes on, that reply is thrown away."
   }
 }

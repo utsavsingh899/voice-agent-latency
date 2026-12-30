@@ -54,6 +54,8 @@ async def answer_call(ctx: JobContext):
             "turn_detection": smart_turn,
             # The wait when Smart Turn is sure that the caller has finished, and when it isn't.
             "endpointing": {"min_delay": settings["quiet"], "max_delay": settings["max_wait"]},
+            # Start the LLM and the voice while still waiting. Every pause in a long answer uses up a retry.
+            "preemptive_generation": {"enabled": settings["early_llm"], "preemptive_tts": True, "max_retries": 50},
         },
     )
 
@@ -68,6 +70,7 @@ async def answer_call(ctx: JobContext):
         session.update_options(
             endpointing_opts={"min_delay": settings["quiet"], "max_delay": settings["max_wait"]}
         )
+        session.options.preemptive_generation["enabled"] = settings["early_llm"]
 
     await session.start(agent=Receptionist(smart_turn), room=ctx.room)
 
