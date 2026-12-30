@@ -1,0 +1,15 @@
+[project]
+name = "voice-agent-latency"
+version = "0.1.0"
+description = "One voice agent on LiveKit Agents and on Pipecat, to compare how fast they reply"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "livekit-agents[openai]==1.9.7",
+    # Not pipecat-ai[livekit]: that extra asks for an older livekit-api than LiveKit Agents does.
+    # Pipecat's LiveKit connection only needs the `livekit` package, which is already here, and tenacity.
+    "pipecat-ai==1.19.0",
+    "tenacity>=9",
+    "fastapi>=0.120",
+    "uvicorn[standard]>=0.38",
+    "watchfiles>=1.1",
+]
