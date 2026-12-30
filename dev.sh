@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Starts everything except the models. Ctrl+C stops it all.
+# Save a Python file, and the part that uses it restarts by itself.
+cd "$(dirname "$0")"
+
+# The key pair that LiveKit's server uses in --dev mode.
+export LIVEKIT_URL=ws://127.0.0.1:7880 LIVEKIT_API_KEY=devkey LIVEKIT_API_SECRET=secret
+export PYTHONWARNINGS=ignore  # or every call complains that the word "secret" is a short password
+trap 'kill $(jobs -p) 2>/dev/null' EXIT
+
+# LiveKit's server carries the sound between the browser and the agents.
+podman run --rm --replace --name va-livekit --network host \
+  docker.io/livekit/livekit-server:v1.14.1 --dev --bind 127.0.0.1 >/dev/null 2>&1 &
+
+echo "Open http://127.0.0.1:8000"
+uv run uvicorn web:app --port 8000 --reload --log-level warning
