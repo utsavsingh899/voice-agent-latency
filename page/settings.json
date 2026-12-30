@@ -23,5 +23,9 @@
   "early_llm": {
     "value": true,
     "help": "Think and prepare the voice while still waiting. If the caller goes on, that reply is thrown away."
+  },
+  "clerk": {
+    "value": true,
+    "help": "A second LLM request books the job in the background. Off: the agent books it, and the caller waits. For the next call."
   }
 }

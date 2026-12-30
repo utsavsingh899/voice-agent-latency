@@ -78,7 +78,8 @@ async def find_technician(job: str) -> str:
 
 
 class Clerk:
-    def __init__(self, show, tell):
+    def __init__(self, settings: dict, show, tell):
+        self.settings = settings
         self.show = show  # puts the form on the page
         self.tell = tell  # gives the agent a note to pass on
         self.conversation = []
@@ -88,7 +89,7 @@ class Clerk:
     def heard(self, who: str, said: str):
         """Call this after everything that is said. It returns at once, and the work goes on in the background."""
         self.conversation.append(f"{who}: {said}")
-        if not self.has_booked:
+        if self.settings["clerk"] and not self.has_booked:
             if self.task:
                 self.task.cancel()  # there is more to read now
             self.task = asyncio.create_task(self.update_form())
@@ -105,12 +106,16 @@ class Clerk:
         await asyncio.sleep(10)
         await self.tell(f"We still need the caller's {missing[0]}. Ask for it.")
 
-    async def book(self, form: dict):
+    async def book(self, form: dict) -> str:
+        """With the clerk switched off, the LLM calls this itself, and reads the answer before it goes on."""
+        if not whole_number(form["phone"]):
+            return "Not booked: that is only a part of the phone number. Ask for the rest."
         self.has_booked = True
         await self.show(form, "booking the job")
         job = await create_job(form)
         await self.show(form, f"job {job}, looking for a technician")
         self.task = asyncio.create_task(self.find_technician(form, job))
+        return "Booked. We are now phoning technicians. Nobody has accepted yet."
 
     async def find_technician(self, form: dict, job: str):
         name = await find_technician(job)
