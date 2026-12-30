@@ -1,2 +1,5 @@
 body { font: 16px/1.5 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; color: #1c2733; }
 button { font: inherit; padding: 0.4rem 1rem; }
+#settings label { display: grid; grid-template-columns: 6rem 14rem 3rem 1fr; gap: 1rem; align-items: center; padding: 0.3rem 0; }
+#settings small { color: #5b6b7b; line-height: 1.3; }
+#settings input[type='checkbox'] { justify-self: start; }

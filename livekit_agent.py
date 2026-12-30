@@ -5,6 +5,7 @@ when the caller counts as finished. The session then runs every turn: speech to 
 """
 
 import asyncio
+import json
 import logging
 
 from livekit.agents import Agent, AgentServer, AgentSession, JobContext, inference
@@ -34,7 +35,7 @@ class Receptionist(Agent):
 
 @server.rtc_session(agent_name="livekit")
 async def answer_call(ctx: JobContext):
-    settings = config.SETTINGS
+    settings = json.loads(ctx.job.metadata)  # from the page's sliders
     smart_turn = SmartTurnForLiveKit(settings)
     session = AgentSession(
         # The models. The key is not checked, because they run on this PC.
@@ -60,6 +61,13 @@ async def answer_call(ctx: JobContext):
     def on_message(event):
         if event.item.type == "message" and event.item.role == "assistant":
             smart_turn.sound.clear()  # whatever the caller says next is a new turn
+
+    @ctx.room.on("data_received")
+    def on_slider_moved(packet):
+        settings.update(json.loads(packet.data))  # Smart Turn looks at these every time it is asked
+        session.update_options(
+            endpointing_opts={"min_delay": settings["quiet"], "max_delay": settings["max_wait"]}
+        )
 
     await session.start(agent=Receptionist(smart_turn), room=ctx.room)
 

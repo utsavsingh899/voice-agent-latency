@@ -1,6 +1,7 @@
 """The web server. It serves the page, and gives every call its own LiveKit room with an agent in it."""
 
 import asyncio
+import json
 import logging
 import uuid
 
@@ -18,6 +19,7 @@ calls = set()  # the Pipecat calls in progress. Python may drop a task that noth
 
 class NewCall(BaseModel):
     agent: str  # "livekit" or "pipecat"
+    settings: dict  # where the sliders stand. The page can send new ones during the call.
 
 
 def ticket(room: str, who: str):
@@ -32,12 +34,12 @@ async def start_call(call: NewCall):
     caller = ticket(room, "caller")
     if call.agent == "livekit":
         # LiveKit's server finds a free worker (livekit_agent.py) as soon as the caller joins.
-        caller = caller.with_room_config(
-            api.RoomConfiguration(agents=[api.RoomAgentDispatch(agent_name="livekit")])
-        )
+        job = api.RoomAgentDispatch(agent_name="livekit", metadata=json.dumps(call.settings))
+        caller = caller.with_room_config(api.RoomConfiguration(agents=[job]))
     else:
         # Pipecat has no such thing, so we start the agent ourselves.
-        task = asyncio.create_task(pipecat_agent.answer_call(room, ticket(room, "agent").to_jwt()))
+        token = ticket(room, "agent").to_jwt()
+        task = asyncio.create_task(pipecat_agent.answer_call(room, token, call.settings))
         calls.add(task)
         task.add_done_callback(calls.discard)
     return {"id": room, "url": "ws://127.0.0.1:7880", "token": caller.to_jwt()}

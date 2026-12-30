@@ -4,6 +4,7 @@ Pipecat is a pipeline: sound and words travel through a row of steps, and we cho
 order. It has nothing that hands out calls, so web.py runs answer_call() for every call.
 """
 
+import json
 import os
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
@@ -25,8 +26,7 @@ import config
 from smart_turn import SmartTurn
 
 
-async def answer_call(room: str, token: str):
-    settings = config.SETTINGS
+async def answer_call(room: str, token: str, settings: dict):
     # The same LiveKit server that the other agent uses. A "transport" is how the sound gets here.
     transport = LiveKitTransport(
         url=os.environ["LIVEKIT_URL"],
@@ -53,10 +53,8 @@ async def answer_call(room: str, token: str):
     )
     # When has the caller finished? Once all of these rules agree. The voice detector (VAD) wakes them up after
     # HEAR_AFTER seconds of silence, so the second rule only waits for the rest of `quiet`.
-    rules = [
-        TurnAnalyzerUserTurnStopStrategy(turn_analyzer=SmartTurn(settings)),
-        SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=settings["quiet"] - config.HEAR_AFTER),
-    ]
+    quiet = SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=settings["quiet"] - config.HEAR_AFTER)
+    rules = [TurnAnalyzerUserTurnStopStrategy(turn_analyzer=SmartTurn(settings)), quiet]
     # Two steps that write down the conversation for the LLM. The first one also applies the rules.
     caller, agent = LLMContextAggregatorPair(
         LLMContext(),
@@ -82,6 +80,11 @@ async def answer_call(room: str, token: str):
     @transport.event_handler("on_first_participant_joined")
     async def greet(transport, participant):
         await worker.queue_frame(TTSSpeakFrame(config.GREETING))
+
+    @transport.event_handler("on_data_received")
+    async def on_slider_moved(transport, data, sender):
+        settings.update(json.loads(data))  # Smart Turn looks at these every time it is asked
+        quiet._user_speech_timeout = settings["quiet"] - config.HEAR_AFTER  # there is no public way to change it
 
     @transport.event_handler("on_participant_left")
     async def hang_up(transport, participant, reason):
