@@ -14,7 +14,7 @@ download() { # repository on Hugging Face, file
 }
 download ggml-org/Qwen3-ASR-0.6B-GGUF Qwen3-ASR-0.6B-Q8_0.gguf
 download ggml-org/Qwen3-ASR-0.6B-GGUF mmproj-Qwen3-ASR-0.6B-Q8_0.gguf
-download unsloth/Qwen3.5-4B-GGUF Qwen3.5-4B-Q4_K_M.gguf
+download unsloth/Qwen3.5-9B-GGUF Qwen3.5-9B-Q4_K_M.gguf
 
 on_gpu="podman run --detach --device nvidia.com/gpu=all --volume $PWD/models:/models:ro"
 llama="ghcr.io/ggml-org/llama.cpp:server-cuda-b13719 --host 0.0.0.0 --port 8080 --n-gpu-layers 99 --flash-attn on"
@@ -26,7 +26,7 @@ $on_gpu --name va-stt --publish 127.0.0.1:8001:8080 $llama \
 # The LLM. "reasoning off" because a caller would hear silence while it thinks.
 # "parallel 4" lets it answer four requests at once: the agent talks while the clerk writes.
 $on_gpu --name va-llm --publish 127.0.0.1:8002:8080 $llama \
-  --model /models/Qwen3.5-4B-Q4_K_M.gguf --jinja --reasoning off --parallel 4 --ctx-size 16384
+  --model /models/Qwen3.5-9B-Q4_K_M.gguf --jinja --reasoning off --parallel 4 --ctx-size 16384
 
 # The voice (Kokoro).
 $on_gpu --name va-tts --publish 127.0.0.1:8003:8880 ghcr.io/remsky/kokoro-fastapi-gpu:v0.11.0
