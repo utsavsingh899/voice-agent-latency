@@ -6,7 +6,7 @@ const $ = (id) => document.getElementById(id);
 const post = async (address, data) =>
   (await fetch(address, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })).json();
 
-let call; // the call in progress: { id, agent, room, audio, mouth, reply, booking }
+let call; // the call in progress: { id, agent, room, audio, mouth, reply, form, booking }
 
 // ---------- Settings ----------
 // A slider for every number in settings.json and a switch for every yes or no. To add a setting, add it to
@@ -74,7 +74,9 @@ async function talk() {
 
 function hangUp() {
   if (!call) return;
-  const { room, audio, microphone } = call;
+  const { id, agent, room, audio, microphone, form } = call;
+  const transcript = [...$('transcript').children].map((line) => `${line.className}: ${line.textContent}`);
+  if (transcript.length > 2) post('/finished', { call: id, agent, reply: 0, settings, form, transcript });
   call = undefined;
   room.disconnect();
   audio.close();
@@ -142,6 +144,7 @@ function onHeard(data) {
 function onAgentEvent({ form, status, who, said, ...timing }) {
   if (!call) return;
   if (form) {
+    call.form = form;
     call.booking = /booking|looking/.test(status);
     $('form').textContent = Object.entries({ ...form, status }).map(([field, value]) => `${field}: ${value || '-'}`).join('\n');
     return;

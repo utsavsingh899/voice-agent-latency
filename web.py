@@ -12,6 +12,7 @@ from livekit import api
 from pydantic import BaseModel
 
 import pipecat_agent
+from grade import grade
 
 logging.getLogger("livekit").setLevel(logging.ERROR)  # it warns about every detail of a connection
 app = FastAPI()
@@ -54,6 +55,13 @@ async def save_metrics(facts: dict):
         file.write(json.dumps(facts) + "\n")
     news = {name: value for name, value in facts.items() if name not in ("call", "agent", "reply", "settings")}
     print(f"{facts['call']}  reply {facts['reply']}  {news}", flush=True)  # the same thing in the terminal
+
+
+@app.post("/finished")
+async def finish_call(facts: dict):
+    """The page sends the whole conversation when a call is over."""
+    facts["grades"] = await grade(facts.pop("transcript"))
+    await save_metrics(facts)
 
 
 @app.get("/metrics")

@@ -18,7 +18,7 @@
     <table id="replies"></table>
 
     <script type="module">
-      const seconds = (value) => (value == null ? '' : value.toFixed(2));
+      const seconds = (value) => (Number.isFinite(value) ? value.toFixed(2) : '');
       const middle = (values) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]; // the median
 
       function show(id, head, rows) {
@@ -27,24 +27,32 @@
       }
 
       async function refresh() {
-        const replies = (await (await fetch('/metrics')).json()).filter((reply) => reply.ear_to_ear != null);
+        const everything = await (await fetch('/metrics')).json();
+        const replies = everything.filter((r) => r.ear_to_ear != null);
         const groups = Object.values(Object.groupBy(replies, (r) => r.call + JSON.stringify(r.settings)));
 
-        const head = ['Agent', 'Settings', 'Replies', 'Typical', 'Slowest', 'Framework says', 'Talked over the caller'];
         const rows = groups.reverse().map((group) => {
-          const answers = group.filter((r) => !r.talked_over); // a reply that came too early has no waiting time
-          const waits = answers.map((r) => r.ear_to_ear);
+          const answers = group.filter((r) => !r.talked_over); // one that came too early has no waiting time
+          const waits = (some) => some.map((r) => r.ear_to_ear);
+          const { form, grades } = everything.find((r) => r.call === group[0].call && r.reply === 0) ?? {};
           return [
             group[0].agent,
             Object.entries(group[0].settings).map(([name, value]) => `${name} ${value}`).join(', '),
             answers.length,
-            `<b>${seconds(middle(waits))}</b>`,
-            seconds(waits.length ? Math.max(...waits) : null),
+            `<b>${seconds(middle(waits(answers)))}</b>`,
+            seconds(Math.max(...waits(answers))),
+            seconds(middle(waits(answers.filter((r) => r.booking)))),
             seconds(middle(answers.map((r) => r.framework).filter(Boolean))),
             group.length - answers.length,
+            form ? [form.name, form.address, form.phone].map((field) => field || '?').join('<br>') : '',
+            Object.entries(grades ?? {}).map(([name, { yes, reason }]) => `<span title="${reason}">${yes ? '✓' : '✗'} ${name}</span>`).join('<br>'),
           ];
         });
-        show('calls', head, rows);
+        show(
+          'calls',
+          ['Agent', 'Settings', 'Replies', 'Typical', 'Slowest', 'Typical while booking', 'Framework says', 'Talked over the caller', 'Form', 'Grades'],
+          rows,
+        );
 
         const latest = replies.filter((r) => r.call === replies.at(-1)?.call);
         show(
