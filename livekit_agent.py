@@ -8,7 +8,7 @@ import asyncio
 import json
 import logging
 
-from livekit.agents import Agent, AgentServer, AgentSession, JobContext, inference
+from livekit.agents import Agent, AgentServer, AgentSession, JobContext, inference, tokenize, tts
 from livekit.plugins import openai
 
 import config
@@ -37,12 +37,18 @@ class Receptionist(Agent):
 async def answer_call(ctx: JobContext):
     settings = json.loads(ctx.job.metadata)  # from the page's sliders
     smart_turn = SmartTurnForLiveKit(settings)
+    voice = openai.TTS(
+        base_url=config.TTS_URL, api_key="local", model="kokoro", voice=config.VOICE, response_format="pcm"
+    )
     session = AgentSession(
         # The models. The key is not checked, because they run on this PC.
         stt=openai.STT(base_url=config.STT_URL, api_key="local", model="local"),
         llm=openai.LLM(base_url=config.LLM_URL, api_key="local", model="local"),
-        tts=openai.TTS(
-            base_url=config.TTS_URL, api_key="local", model="kokoro", voice=config.VOICE, response_format="pcm"
+        # Speak each sentence as soon as it is written. By default, one under 20 letters waits for the next one,
+        # and our replies often begin with "Got it."
+        tts=tts.StreamAdapter(
+            tts=voice,
+            sentence_tokenizer=tokenize.blingfire.SentenceTokenizer(min_sentence_len=2, retain_format=True),
         ),
         # Hears whether anybody is speaking at all (voice activity detection). `prefix_padding_duration` is how
         # much earlier sound goes along with each sentence. With the default of 0.5 s, the last digit before a
