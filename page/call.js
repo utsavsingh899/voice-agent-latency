@@ -3,11 +3,14 @@
 import { Room } from 'https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-client.esm.mjs';
 
 const $ = (id) => document.getElementById(id);
+const post = async (address, data) =>
+  (await fetch(address, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })).json();
 let room;
 
 async function call() {
   $('talk').disabled = true;
-  const { url, token } = await (await fetch('/call', { method: 'POST' })).json();
+  const agent = document.querySelector('[name=agent]:checked').value;
+  const { url, token } = await post('/call', { agent });
 
   room = new Room();
   room.on('trackSubscribed', (track) => document.body.append(track.attach())); // play whoever else is in the room

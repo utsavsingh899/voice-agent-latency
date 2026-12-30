@@ -9,6 +9,10 @@
   <body>
     <h1>Voice agent</h1>
     <p>
+      <label><input type="radio" name="agent" value="livekit" checked /> LiveKit</label>
+      <label><input type="radio" name="agent" value="pipecat" /> Pipecat</label>
+    </p>
+    <p>
       <button id="talk">Call</button>
       <button id="hangup" disabled>Hang up</button>
       <span id="status">Not in a call.</span>
