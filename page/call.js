@@ -103,6 +103,7 @@ async function runLines() {
     const sound = call.audio.createBufferSource();
     sound.buffer = await call.audio.decodeAudioData(file);
     sound.connect(call.mouth);
+    sound.connect(call.audio.destination); // your speakers, so that you hear the caller too
     sound.start();
     await new Promise((done) => (sound.onended = done));
     await agentIsDone();
