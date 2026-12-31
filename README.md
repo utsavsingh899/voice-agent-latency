@@ -38,7 +38,7 @@ The direct connection neither asked for lost packets again nor filled the gaps.
 
 They are equally fast, so choose by what you have to build and run.
 
-- **LiveKit** for an agent like this one. Handing calls to agents, starting the LLM early, waiting until nobody talks and going on after a cough are built in. The agent took 124 lines, and 187 on Pipecat.
+- **LiveKit** for an agent like this one. Handing calls to agents, starting the LLM early, waiting until nobody talks and going on after a cough are built in. With the Smart Turn code that each one needs, the agent took about 170 lines, and about 200 on Pipecat.
 - **Pipecat** if you need to change the pipeline itself or use another connection. Every step is in plain sight and can be replaced. Smart Turn comes with it.
 
 ## Run it
